@@ -314,17 +314,25 @@ const INITIAL_MARKETERS = {
 const PRODUCTS = ["Tabungan", "Gebyar", "Boom", "Deposito", "Giro"];
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
-// Helper Format Rupiah
+// Helper Format Rupiah (menangani nilai negatif untuk kekurangan target)
 const formatRupiah = (val) => {
   if (!val && val !== 0) return "0";
-  const num = Number(String(val).replace(/[^0-9]/g, ''));
-  return isNaN(num) ? "0" : num.toLocaleString('id-ID');
+  const strVal = String(val).trim();
+  const isNegative = strVal.startsWith('-');
+  const cleanStr = strVal.replace(/[^0-9]/g, '');
+  const num = Number(cleanStr);
+  if (isNaN(num)) return "0";
+  const formatted = num.toLocaleString('id-ID');
+  return isNegative && num > 0 ? `-${formatted}` : formatted;
 };
 
 const parseRupiah = (str) => {
   if (!str) return 0;
-  const num = Number(String(str).replace(/[^0-9]/g, ''));
-  return isNaN(num) ? 0 : num;
+  const strVal = String(str).trim();
+  const isNegative = strVal.startsWith('-');
+  const num = Number(strVal.replace(/[^0-9]/g, ''));
+  if (isNaN(num)) return 0;
+  return isNegative ? -num : num;
 };
 
 // Error Boundary Component
@@ -376,42 +384,38 @@ function BjbPipelineApp() {
     return saved ? JSON.parse(saved) : null;
   });
 
-  // Navigation: 'input', 'marketers', 'dashboard'
   const [activeTab, setActiveTab] = useState('input');
 
-  // Master Marketers State
   const [marketersData, setMarketersData] = useState(() => {
-    const saved = localStorage.getItem('bjb_pipeline_marketers_v4');
+    const saved = localStorage.getItem('bjb_pipeline_marketers_v5');
     return saved ? JSON.parse(saved) : INITIAL_MARKETERS;
   });
 
-  // Targets State: { "0075-Januari": 500000000, ... }
+  // Targets State: Menyimpan angka (bisa negatif untuk kekurangan / minus, atau positif untuk achieved)
   const [targetsData, setTargetsData] = useState(() => {
-    const saved = localStorage.getItem('bjb_pipeline_targets_v4');
+    const saved = localStorage.getItem('bjb_pipeline_targets_v5');
     return saved ? JSON.parse(saved) : {};
   });
 
-  // Pipelines State: [{ id, branchCode, marketerName, customerName, product, nominal, month, status, note }, ...]
   const [pipelines, setPipelines] = useState(() => {
-    const saved = localStorage.getItem('bjb_pipeline_data_v4');
+    const saved = localStorage.getItem('bjb_pipeline_data_v5');
     return saved ? JSON.parse(saved) : [];
   });
 
-  // Sync with localStorage
   useEffect(() => {
     localStorage.setItem('bjb_current_user', JSON.stringify(currentUser));
   }, [currentUser]);
 
   useEffect(() => {
-    localStorage.setItem('bjb_pipeline_marketers_v4', JSON.stringify(marketersData));
+    localStorage.setItem('bjb_pipeline_marketers_v5', JSON.stringify(marketersData));
   }, [marketersData]);
 
   useEffect(() => {
-    localStorage.setItem('bjb_pipeline_targets_v4', JSON.stringify(targetsData));
+    localStorage.setItem('bjb_pipeline_targets_v5', JSON.stringify(targetsData));
   }, [targetsData]);
 
   useEffect(() => {
-    localStorage.setItem('bjb_pipeline_data_v4', JSON.stringify(pipelines));
+    localStorage.setItem('bjb_pipeline_data_v5', JSON.stringify(pipelines));
   }, [pipelines]);
 
   const handleLogout = () => {
@@ -422,7 +426,7 @@ function BjbPipelineApp() {
   const handleResetToDefaultMarketers = () => {
     if (window.confirm("Reset seluruh data pemasar kembali ke data referensi resmi Excel Kanwil 1?")) {
       setMarketersData(INITIAL_MARKETERS);
-      localStorage.setItem('bjb_pipeline_marketers_v4', JSON.stringify(INITIAL_MARKETERS));
+      localStorage.setItem('bjb_pipeline_marketers_v5', JSON.stringify(INITIAL_MARKETERS));
       alert("Data pemasar berhasil direset ke data referensi Excel!");
     }
   };
@@ -433,7 +437,6 @@ function BjbPipelineApp() {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans pb-20 md:pb-0">
-      {/* HEADER KORPORAT */}
       <header className="bg-[#003366] text-white shadow-lg sticky top-0 z-30 border-b-4 border-[#FDB813]">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -470,7 +473,6 @@ function BjbPipelineApp() {
           </div>
         </div>
 
-        {/* DESKTOP TOP NAVIGATION */}
         <div className="hidden md:block bg-[#002244] border-t border-blue-900/50">
           <div className="max-w-7xl mx-auto px-4 flex space-x-1 py-2">
             <button 
@@ -500,7 +502,6 @@ function BjbPipelineApp() {
         </div>
       </header>
 
-      {/* MAIN CONTENT AREA */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 mb-6">
         {activeTab === 'input' && (
           <PipelineInputTab 
@@ -531,7 +532,6 @@ function BjbPipelineApp() {
         )}
       </main>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR */}
       <nav aria-label="Navigasi Bawah Seluler" className="md:hidden fixed bottom-0 left-0 right-0 bg-[#002244] border-t border-blue-900/80 text-white z-40 shadow-2xl">
         <div className="grid grid-cols-3 h-16">
           <button 
@@ -666,18 +666,13 @@ function LoginPage({ onLogin }) {
 function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines }) {
   const isPusat = currentUser.code === "0000";
 
-  // Branch selector for Admin Pusat or specific branch for regular user
   const [selectedBranchCode, setSelectedBranchCode] = useState(isPusat ? "0075" : currentUser.code);
-  
-  // Available marketers for selected branch
   const branchMarketers = marketersData[selectedBranchCode] || [];
   const [selectedMarketer, setSelectedMarketer] = useState("");
 
-  // Modal / Form state for adding or editing
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
-  // Form fields
   const [formBranch, setFormBranch] = useState(selectedBranchCode);
   const [formCustomer, setFormCustomer] = useState("");
   const [formProduct, setFormProduct] = useState("Tabungan");
@@ -686,7 +681,6 @@ function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines 
   const [formStatus, setFormStatus] = useState("Pipeline");
   const [formNote, setFormNote] = useState("");
 
-  // Set default marketer when branch marketers change
   useEffect(() => {
     if (branchMarketers.length > 0 && (!selectedMarketer || !branchMarketers.some(m => m.name === selectedMarketer))) {
       setSelectedMarketer(branchMarketers[0].name);
@@ -695,7 +689,6 @@ function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines 
     }
   }, [selectedBranchCode, marketersData]);
 
-  // Filter pipelines based on user role & selection
   const filteredPipelines = pipelines.filter(p => {
     if (isPusat) {
       return p.branchCode === selectedBranchCode && (!selectedMarketer || p.marketerName === selectedMarketer);
@@ -751,7 +744,6 @@ function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines 
     }
 
     if (editingId) {
-      // Edit
       setPipelines(pipelines.map(p => {
         if (p.id === editingId) {
           return {
@@ -769,7 +761,6 @@ function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines 
         return p;
       }));
     } else {
-      // Add new
       const newItem = {
         id: Date.now().toString(),
         branchCode: isPusat ? selectedBranchCode : currentUser.code,
@@ -789,7 +780,6 @@ function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines 
 
   return (
     <div className="space-y-6">
-      {/* FILTER & SELECTION CARD */}
       <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
@@ -829,7 +819,6 @@ function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines 
         </div>
       </div>
 
-      {/* ACTION & TABLE SECTION */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div>
@@ -846,7 +835,6 @@ function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines 
           </button>
         </div>
 
-        {/* RESPONSIVE PIPELINE LIST / TABLE */}
         {filteredPipelines.length === 0 ? (
           <div className="p-12 text-center">
             <div className="w-16 h-16 bg-blue-50 text-[#0066B3] rounded-full flex items-center justify-center mx-auto mb-3">
@@ -937,7 +925,6 @@ function PipelineInputTab({ currentUser, marketersData, pipelines, setPipelines 
         </div>
       </div>
 
-      {/* MODAL FORM TAMBAH / EDIT PIPELINE */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in duration-150">
@@ -1080,19 +1067,24 @@ function MarketersAndTargetsTab({ currentUser, marketersData, setMarketersData, 
 
   const currentMarketers = marketersData[selectedBranchCode] || [];
 
-  // State modal add/edit marketer
   const [isMarketerModalOpen, setIsMarketerModalOpen] = useState(false);
   const [editingMarketerIndex, setEditingMarketerIndex] = useState(null);
   const [mName, setMName] = useState("");
   const [mRole, setMRole] = useState("Relationship Officer Konsumer");
 
-  // Target bulanan state
   const [targetMonth, setTargetMonth] = useState("Januari");
   const targetKey = `${selectedBranchCode}-${targetMonth}`;
-  const [targetValue, setTargetValue] = useState(formatRupiah(targetsData[targetKey] || 0));
+  const [targetValue, setTargetValue] = useState(
+    targetsData[targetKey] !== undefined ? (targetsData[targetKey] < 0 ? `-${formatRupiah(Math.abs(targetsData[targetKey]))}` : formatRupiah(targetsData[targetKey])) : ""
+  );
 
   useEffect(() => {
-    setTargetValue(formatRupiah(targetsData[targetKey] || 0));
+    const val = targetsData[targetKey];
+    if (val !== undefined) {
+      setTargetValue(val < 0 ? `-${formatRupiah(Math.abs(val))}` : formatRupiah(val));
+    } else {
+      setTargetValue("");
+    }
   }, [selectedBranchCode, targetMonth, targetsData]);
 
   const handleOpenAddMarketer = () => {
@@ -1145,12 +1137,11 @@ function MarketersAndTargetsTab({ currentUser, marketersData, setMarketersData, 
       ...targetsData,
       [targetKey]: rawVal
     });
-    alert(`Target bulanan ${targetMonth} untuk ${BRANCH_USERS.find(b => b.code === selectedBranchCode)?.name} berhasil disimpan!`);
+    alert(`Target/Kekurangan bulanan ${targetMonth} untuk ${BRANCH_USERS.find(b => b.code === selectedBranchCode)?.name} berhasil disimpan!`);
   };
 
   return (
     <div className="space-y-6">
-      {/* BRANCH SELECTOR HEADER */}
       <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <span className="text-xs uppercase tracking-wider text-[#0066B3] font-extrabold">Manajemen Cabang</span>
@@ -1174,7 +1165,6 @@ function MarketersAndTargetsTab({ currentUser, marketersData, setMarketersData, 
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* LEFT 2 COLS: MARKETERS LIST */}
         <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
           <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
             <div>
@@ -1232,12 +1222,11 @@ function MarketersAndTargetsTab({ currentUser, marketersData, setMarketersData, 
           </div>
         </div>
 
-        {/* RIGHT 1 COL: MONTHLY TARGET & GAP SETTING */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between">
           <div>
             <span className="text-[11px] uppercase tracking-wider text-[#0066B3] font-extrabold">Evaluasi Target</span>
-            <h3 className="font-bold text-slate-800 text-base mt-0.5">Kekurangan Target Bulanan</h3>
-            <p className="text-xs text-slate-500 mb-4">Atur target dan defisit bulanan kantor cabang terpilih.</p>
+            <h3 className="font-bold text-slate-800 text-base mt-0.5">Kekurangan / Target Bulanan</h3>
+            <p className="text-xs text-slate-500 mb-4">Masukkan minus (misal: -1000000000) untuk kekurangan target, atau positif jika sudah achieved.</p>
 
             <form onSubmit={handleSaveTarget} className="space-y-4">
               <div>
@@ -1254,17 +1243,24 @@ function MarketersAndTargetsTab({ currentUser, marketersData, setMarketersData, 
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Target / Kekurangan Target (Rp)</label>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Target / Kekurangan (Rp)</label>
                 <input 
                   type="text"
-                  inputMode="numeric"
+                  inputMode="text"
                   value={targetValue}
-                  onChange={(e) => setTargetValue(formatRupiah(e.target.value))}
-                  placeholder="0"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTargetValue(val);
+                  }}
+                  onBlur={(e) => {
+                    const raw = parseRupiah(e.target.value);
+                    setTargetValue(raw < 0 ? `-${formatRupiah(Math.abs(raw))}` : formatRupiah(raw));
+                  }}
+                  placeholder="Contoh: -1000000000 atau 500000000"
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-black text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-[#0066B3]"
                   required
                 />
-                <p className="text-[10px] text-slate-400 mt-1">Masukkan nilai kekurangan target pada bulan {targetMonth}.</p>
+                <p className="text-[10px] text-slate-400 mt-1">Gunakan tanda minus (-) untuk kekurangan (defisit), atau positif untuk surplus/target tercapai.</p>
               </div>
 
               <button 
@@ -1281,14 +1277,13 @@ function MarketersAndTargetsTab({ currentUser, marketersData, setMarketersData, 
             <div className="flex items-start space-x-2">
               <AlertCircle className="w-4 h-4 text-[#0066B3] shrink-0 mt-0.5" />
               <p className="text-[11px] text-slate-600">
-                Nilai target ini akan digunakan pada Dashboard untuk membandingkan pencapaian pipeline *closing* dan menghitung *gap* kekurangan target bulanan secara otomatis.
+                Nilai target/kekurangan (minus/positif) otomatis diperhitungkan dengan total realisasi *closing* pada dashboard.
               </p>
             </div>
           </div>
         </div>
       </div>
 
-      {/* MODAL ADD/EDIT MARKETER */}
       {isMarketerModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
@@ -1357,14 +1352,12 @@ function MarketersAndTargetsTab({ currentUser, marketersData, setMarketersData, 
 function DashboardTab({ currentUser, marketersData, pipelines, targetsData }) {
   const isPusat = currentUser.code === "0000";
 
-  // Filter States
   const [filterBranch, setFilterBranch] = useState("All");
   const [filterMarketer, setFilterMarketer] = useState("All");
   const [filterProduct, setFilterProduct] = useState("All");
   const [filterStatus, setFilterStatus] = useState("All");
   const [filterMonth, setFilterMonth] = useState("All");
 
-  // Filtered pipelines for display & analytics
   const filteredPipelines = pipelines.filter(p => {
     if (!isPusat && p.branchCode !== currentUser.code) return false;
     if (isPusat && filterBranch !== "All" && p.branchCode !== filterBranch) return false;
@@ -1375,7 +1368,6 @@ function DashboardTab({ currentUser, marketersData, pipelines, targetsData }) {
     return true;
   });
 
-  // Calculate Metrics
   const totalPipelineAll = filteredPipelines.reduce((acc, curr) => acc + curr.nominal, 0);
   const totalPipelineClosing = filteredPipelines
     .filter(p => p.status === 'Closing')
@@ -1384,29 +1376,29 @@ function DashboardTab({ currentUser, marketersData, pipelines, targetsData }) {
     .filter(p => p.status === 'Pipeline')
     .reduce((acc, curr) => acc + curr.nominal, 0);
 
-  // Calculate Target & Gap
-  // If branch is specific, sum targets for that branch. If All, sum all branch targets.
-  let totalTarget = 0;
+  // Menghitung Target / Kekurangan
+  // Jika target bernilai negatif (kekurangan, misal -1M) atau positif (achieved),
+  // gap akhir = Target Awal + Closing (atau jika target minus, gap tersisa = Target Negatif + Closing Closing)
+  let totalTargetSum = 0;
   if (isPusat && filterBranch === "All") {
-    // Sum all targets across all branches & months (or current month filter)
     Object.keys(targetsData).forEach(k => {
       if (filterMonth === "All" || k.endsWith(`-${filterMonth}`)) {
-        totalTarget += targetsData[k];
+        totalTargetSum += (targetsData[k] || 0);
       }
     });
   } else {
     const bCode = isPusat ? filterBranch : currentUser.code;
     Object.keys(targetsData).forEach(k => {
       if (k.startsWith(`${bCode}-`) && (filterMonth === "All" || k.endsWith(`-${filterMonth}`))) {
-        totalTarget += targetsData[k];
+        totalTargetSum += (targetsData[k] || 0);
       }
     });
   }
 
   const remainingPipeline = totalPipelineAll - totalPipelineClosing;
-  const gapTarget = Math.max(0, totalTarget - totalPipelineClosing);
+  // Gap atas kekurangan bulanan: Jika target minus (misal -1.000.000.000), maka saat closing bertambah (misal 300jt), defisit berkurang menjadi -700jt.
+  const gapTarget = totalTargetSum + totalPipelineClosing;
 
-  // CSV Download
   const handleDownloadReport = (type) => {
     let dataToExport = filteredPipelines;
     if (type === 'marketer' && filterMarketer !== 'All') {
@@ -1435,7 +1427,6 @@ function DashboardTab({ currentUser, marketersData, pipelines, targetsData }) {
 
   return (
     <div className="space-y-6">
-      {/* HEADER & FILTER PANEL */}
       <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
           <div>
@@ -1454,7 +1445,6 @@ function DashboardTab({ currentUser, marketersData, pipelines, targetsData }) {
           </div>
         </div>
 
-        {/* FILTERS GRID */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-100">
           {isPusat && (
             <div>
@@ -1529,12 +1519,13 @@ function DashboardTab({ currentUser, marketersData, pipelines, targetsData }) {
         </div>
       </div>
 
-      {/* METRICS CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 border-l-4 border-l-[#003366]">
-          <span className="text-[11px] font-bold text-slate-500 uppercase">Target Bulanan / Defisit</span>
-          <h3 className="text-xl md:text-2xl font-black text-slate-900 mt-1 font-mono">Rp {formatRupiah(totalTarget)}</h3>
-          <p className="text-xs text-slate-400 mt-1">Akumulasi target kekurangan</p>
+          <span className="text-[11px] font-bold text-slate-500 uppercase">Target / Kekurangan (Input)</span>
+          <h3 className={`text-xl md:text-2xl font-black mt-1 font-mono ${totalTargetSum < 0 ? 'text-red-600' : 'text-slate-900'}`}>
+            {totalTargetSum < 0 ? `-${formatRupiah(Math.abs(totalTargetSum))}` : formatRupiah(totalTargetSum)}
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">Nilai target / minus kekurangan</p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 border-l-4 border-l-[#0066B3]">
@@ -1550,13 +1541,16 @@ function DashboardTab({ currentUser, marketersData, pipelines, targetsData }) {
         </div>
 
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 border-l-4 border-l-amber-500">
-          <span className="text-[11px] font-bold text-slate-500 uppercase">Gap / Sisa Pipeline Belum Closing</span>
-          <h3 className="text-xl md:text-2xl font-black text-amber-700 mt-1 font-mono">Rp {formatRupiah(remainingPipeline)}</h3>
-          <p className="text-xs text-amber-600 font-semibold mt-1">Kekurangan target: Rp {formatRupiah(gapTarget)}</p>
+          <span className="text-[11px] font-bold text-slate-500 uppercase">Gap / Sisa Defisit Target</span>
+          <h3 className={`text-xl md:text-2xl font-black mt-1 font-mono ${gapTarget < 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+            {gapTarget < 0 ? `-${formatRupiah(Math.abs(gapTarget))}` : formatRupiah(gapTarget)}
+          </h3>
+          <p className="text-xs text-slate-600 font-semibold mt-1">
+            {gapTarget < 0 ? "Masih ada kekurangan defisit" : "Target telah tercapai (Achieved)"}
+          </p>
         </div>
       </div>
 
-      {/* TABLE / DETAILS */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <h3 className="font-bold text-slate-800 text-sm">Rincian Data Pipeline (Filter Aktif)</h3>
